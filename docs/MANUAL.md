@@ -4588,6 +4588,19 @@ reason, when not. The same game gives the same files, byte for byte. The folder 
 game's own pictures and texts, so keep it to yourself. The format, its units and what each
 field means are in `docs/ARX-EXPORT.md`. UW2 is not exported yet.
 
+## Export for the web (command line)
+
+`UwEditor.Cli export-web --game <uw1|uw2> --data <game folder or game.gog> --out <folder>
+[--level 1,2,...] [--save <SAVEn folder>]` writes the levels of either game for the
+UltimaCartographer project's 3D viewer and top-down maps: each level's surfaces, its 3D
+models, its object pictures, its tiles, its objects with their texts, contents, locks and
+where their triggers lead, and its 2D map as a picture, with the textures of all the levels
+in one set and the game's light tables. Without `--level` every level is written; with
+`--save` the levels come from a saved game. It prints how large each kind of file and each
+level came out. Files an earlier export wrote in the folder are replaced; other files there
+are left alone. The folder holds the game's own pictures and texts, so keep it to yourself.
+The format is in `docs/WEB-EXPORT.md`.
+
 ## Keys and mouse
 
 | Where | Key | What it does |
