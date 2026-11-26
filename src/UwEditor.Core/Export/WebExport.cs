@@ -306,13 +306,22 @@ namespace UwEditor.Core.Export
             // models.bin
             var models = scene.Models;
             var modelMap = models.Layers.Select(l => c.Textures.Add(l)).ToArray();
+            // a picture smaller than its layer (the gravestone's 64 x 48, some doors) has see-through rows or
+            // columns around it: each textured face is mapped onto the picture itself, not the whole layer
+            var modelRect = models.Layers.Select(OpaqueRect).ToArray();
             using (var ms = new MemoryStream())
             using (var w = new BinaryWriter(ms))
             {
                 foreach (var v in models.Vertices)
                 {
                     int layer = (int)Math.Round(v.Layer), obj = (int)Math.Round(v.Object);
-                    w.Write(v.Position.X); w.Write(v.Position.Y); w.Write(v.Position.Z); w.Write(v.U); w.Write(v.V);
+                    float u = v.U, vv = v.V;
+                    if (layer >= 0 && layer < modelRect.Length)
+                    {
+                        var r = modelRect[layer];
+                        u = (r[0] + u * r[2]) / Edge; vv = (r[1] + vv * r[3]) / Edge;
+                    }
+                    w.Write(v.Position.X); w.Write(v.Position.Y); w.Write(v.Position.Z); w.Write(u); w.Write(vv);
                     w.Write((ushort)(layer >= 0 && layer < modelMap.Length ? modelMap[layer] : 0xFFFF));
                     w.Write((ushort)(To(v.R, 31) << 11 | To(v.G, 63) << 5 | To(v.B, 31)));
                     w.Write((ushort)obj);
@@ -384,6 +393,57 @@ namespace UwEditor.Core.Export
         }
 
         static int To(float f, int max) { return Math.Max(0, Math.Min(max, (int)Math.Round(f * max))); }
+
+        /// <summary>The rectangle (x, y, w, h in pixels) of a layer that is not see-through; the whole layer when all or none of it is.</summary>
+        static int[] OpaqueRect(RgbaImage img)
+        {
+            int x0 = img.Width, y0 = img.Height, x1 = -1, y1 = -1;
+            for (int y = 0; y < img.Height; y++)
+                for (int x = 0; x < img.Width; x++)
+                    if (img.Pixels[(y * img.Width + x) * 4 + 3] != 0)
+                    {
+                        if (x < x0) x0 = x; if (x > x1) x1 = x;
+                        if (y < y0) y0 = y; if (y > y1) y1 = y;
+                    }
+            if (x1 < 0) return new[] { 0, 0, Edge, Edge };
+            // the layer is Edge pixels; scale in case a layer is ever another size
+            return new[] { x0 * Edge / img.Width, y0 * Edge / img.Height, (x1 - x0 + 1) * Edge / img.Width, (y1 - y0 + 1) * Edge / img.Height };
+        }
+
+        /// <summary>
+        /// The words LookAt adds for an identified object (obj/LOOK.C do_of, both games; the spell
+        /// as obj/USEITEMS.C or OBJUSE.C decode_obj_spell finds it) into e: "of" the enchantment's
+        /// name, "charges" when the spell object inside has charges (a UW2 potion shows 1),
+        /// "cursed" for a curse (which do_of does not name), and "note" what a UW2 melee weapon's
+        /// swapped Accuracy or Damage enchantment really does.
+        /// </summary>
+        static void Enchantment(GameSession s, LevelModel m, ObjectInfo o, JObj e)
+        {
+            if (o.IsTrapOrTrigger) return;
+            Func<int, ObjectInfo> child = item => o.IsQuantity ? null : o.Children.Select(i => m.Objects[i]).FirstOrDefault(x => !x.Free && x.Item == item);
+            bool potion = s.IsUw2 && o.Item >= 0xE1 && o.Item <= 0xE7;
+            if (potion && child(0x180) != null) { e.Add("of", "Poison"); return; }
+            ObjectInfo spell = null;
+            if (!o.IsQuantity && o.Link > 0) spell = child(0x120);
+            else if (o.IsQuantity && o.Enchanted && (o.Item >> 6) != 5) spell = o;
+            if (spell == null) return;
+            bool flag11 = ((spell.Record[1] >> 3) & 1) != 0;
+            int link = spell.Link & 0x1FF, major, effect;
+            if (flag11) { major = link >> 6; major = major == 0 ? -1 : major + 12; effect = link & 0x3F; }
+            else { major = link >> 4; effect = link & 0xF; }
+            if (major == 9) { e.Add("cursed", true); return; }
+            int minor = (o.Item >> 4) & 3, nameIndex;
+            if (major == 12) nameIndex = 0x1C0 + (minor > 1 ? 0x10 : 0) + effect;
+            else if (flag11 && major <= 0) nameIndex = 0x100 + effect;
+            else nameIndex = effect + (major << 4);
+            string name = s.Strings.Get(6, nameIndex);
+            e.Add("of", string.IsNullOrWhiteSpace(name) ? "UNNAMED" : name.Trim());
+            if (!o.IsQuantity && spell != o && flag11)
+                e.Add("charges", potion && spell.Quality > 0 ? 1 : spell.Quality);
+            // melee weapons only (major 0, minor 0): combat/COMBAT.C DoPlayerWeapon is where the halves are swapped
+            if (s.IsUw2 && major == 12 && (o.Item >> 6) == 0 && minor == 0 && effect < 8)
+                e.Add("note", EnchantmentEffects.Describe(GameKind.UW2, nameIndex));
+        }
 
         // ---- objects.json
 
@@ -514,6 +574,7 @@ namespace UwEditor.Core.Export
                 if (o.IsTrapOrTrigger) flags.Add(Triggers.IsTrigger(o.Item) ? "trigger" : "trap");
                 if (flags.Count > 0) e.Add("flags", flags);
                 if (o.Parent >= 0) e.Add("in", o.Parent);
+                Enchantment(s, m, o, e);
                 if (o.IsTrapOrTrigger)
                 {
                     string d = Triggers.Short(s, o);

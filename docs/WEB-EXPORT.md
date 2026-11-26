@@ -84,12 +84,20 @@ Three vertices a triangle. 28 bytes a vertex:
 
 ```
 f32 x, y, z
-f32 u, v
+f32 u, v        onto the picture within its layer
 u16 layer       into the texture set, or 0xFFFF for a flat colour
 u16 rgb565      the colour
 u16 object      index in objects.json
 u16 flags       bit 0: the object is invisible
 ```
+
+A picture smaller than its 64 x 64 layer is stored with see-through rows or columns around
+it (the gravestone's 64 x 48 has 16 empty rows on top; doors lose a few rows and a pixel or
+two at the sides). A textured face is mapped onto the layer's rectangle that is not
+see-through, not onto the whole layer: the gravestone's v runs from 16/64 to 1. So a reader
+that ignores alpha on models draws no margin. (UW1 layers 62, 66, 67, 70, 73, 75, 81, 122,
+123, 161, 162, 164, 165, 179, 181 and UW2 layers 52, 61, 62, 129, 168, 172, 184, 211, 261,
+292, 294, 295 have one, doors and gravestones all.)
 
 ### sprites.bin
 
@@ -137,6 +145,7 @@ An array of 1024, indexed by the level's object index; null where no object is i
 | `heading`, `quality`, `owner` | as stored |
 | `flags` | any of `invisible`, `enchanted`, `trap`, `trigger` |
 | `in` | the object that holds it, when it is not on the floor |
+| `of`, `charges`, `cursed`, `note` | what an identified object's look adds, see below |
 | `desc` | for a trap or trigger, what it does in a few words |
 | `lock` | `locked`, the lock `number`, and the `key`'s description where the game has one |
 | `contents` | what it holds: names, or `{name, contents}` for a container inside it |
@@ -156,6 +165,20 @@ An array of 1024, indexed by the level's object index; null where no object is i
   trigger's own link.
 
 A link to a level that is not in the export is left out.
+
+The enchantment is what the game's look says of an identified object (obj/LOOK.C `do_of`,
+with the spell as `decode_obj_spell` finds it: a spell object, item 0x120, inside the
+object, or the object's own link when it is enchanted and is-quantity):
+
+- `of`: the enchantment's name ("Unsurpassed Protection", "Fireball"), as in "chain
+  gauntlets of Unsurpassed Protection". A UW2 potion holding a poison trap (0x180) has
+  "Poison". "UNNAMED" where the game has no name, as the game says.
+- `charges`: the charges of the spell object inside ("a wand of Fireball with 8 full
+  charges"; 0 is "no full charges"). A UW2 potion shows 1, as the game does.
+- `cursed`: true for a curse, which the look does not name (UW1 says "cursed" before the
+  name).
+- `note`: for a UW2 melee weapon's Accuracy or Damage enchantment (effects 0-7), what it
+  really does: the game swaps the two (combat/COMBAT.C `DoPlayerWeapon`).
 
 ### light.json
 
@@ -192,6 +215,8 @@ A link to a level that is not in the export is left out.
 10. **Added:** `manifest.axes`, `winding`, `bytes`, `textures.perFile`, the sprite page's
     size, `levels[].triangles`; `h` and `in` on objects; `monoAtLevel`, `range` and `names`
     in `light.json`.
+11. **Asked for later (2026-11-25), done in 0.1.59:** model UVs onto the picture, not the
+    padded layer; and the enchantment words (`of`, `charges`, `cursed`, `note`) on objects.
 
 ## Checked
 
@@ -199,7 +224,9 @@ A link to a level that is not in the export is left out.
 every level of both: that two exports are the same bytes; that the counts match the files'
 sizes; that every layer is in the texture set, every sprite rectangle inside its page, every
 object reference a real entry and every link's level in the export; that floors face up and
-ceilings down; and that an export over an older one removes only its own files.
+ceilings down; that textured model UVs stay in 0-1 and some start below the layer's top (the
+gravestone); that enchanted objects carry `of` and wands `charges` (and UW2 a `note`); and
+that an export over an older one removes only its own files.
 
 Not checked: the export has not been drawn by the viewer, so the comparison with the
 editor's 3D view from the same camera is still to do. Reading a `game.gog` uses the same code

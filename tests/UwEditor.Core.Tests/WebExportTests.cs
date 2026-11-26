@@ -82,6 +82,11 @@ namespace UwEditor.Core.Tests
                     int layer = BitConverter.ToUInt16(models, i * WebExport.ModelVertexBytes + 20);
                     Assert.True(layer == 0xFFFF || layer < layers);
                     Assert.True(real(BitConverter.ToUInt16(models, i * WebExport.ModelVertexBytes + 24)));
+                    if (layer != 0xFFFF)
+                    {
+                        Assert.InRange(BitConverter.ToSingle(models, i * WebExport.ModelVertexBytes + 12), -1e-4f, 1.0001f);
+                        Assert.InRange(BitConverter.ToSingle(models, i * WebExport.ModelVertexBytes + 16), -1e-4f, 1.0001f);
+                    }
                 }
 
                 int sprites = l.GetProperty("sprites").GetInt32();
@@ -188,6 +193,28 @@ namespace UwEditor.Core.Tests
                 var res = WebExport.Run(GameSession.Open(g), a);
                 Assert.True(res.Levels.Count >= atLeast);
                 Check(a, res);
+
+                // identified names: enchanted objects say what they are, and wands their charges
+                var all = res.Levels.SelectMany(n => JsonDocument.Parse(File.ReadAllText(Path.Combine(a, "levels", n.ToString(), "objects.json"))).RootElement
+                    .EnumerateArray().Where(e => e.ValueKind == JsonValueKind.Object).ToList()).ToList();
+                Assert.Contains(all, e => e.TryGetProperty("of", out var of) && of.GetString().Length > 0 && of.GetString() != "UNNAMED");
+                Assert.Contains(all, e => e.TryGetProperty("charges", out _));
+                if (game == "UW2") Assert.Contains(all, e => e.TryGetProperty("note", out _));
+
+                // the gravestone and door models are mapped onto their pictures, not the see-through margin
+                int moved = 0;
+                foreach (int n in res.Levels)
+                {
+                    var models = File.ReadAllBytes(Path.Combine(a, "levels", n.ToString(), "models.bin"));
+                    for (int i = 0; i * WebExport.ModelVertexBytes < models.Length; i++)
+                    {
+                        int at = i * WebExport.ModelVertexBytes;
+                        if (BitConverter.ToUInt16(models, at + 20) == 0xFFFF) continue;
+                        float v = BitConverter.ToSingle(models, at + 16);
+                        if (v > 0.2f && v < 0.3f) moved++;
+                    }
+                }
+                Assert.True(moved > 0, "some model's top edge starts below the layer's top (the gravestone's 16 empty rows)");
             }
             finally { if (Directory.Exists(a)) Directory.Delete(a, true); }
         }
