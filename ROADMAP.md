@@ -155,7 +155,7 @@ None of these exist yet (checked in the manual and the code). Sources: Hammer an
 | B | **Open `.uwmod` files with the manager** (file association, drag and drop) | 0.5 |
 | B | **A desktop shortcut per mod** ("Play Garamon moved": `uwmod play`) | 0.5 |
 | B | **Saved games per mod:** swap the slots when the mod changes (a backup exists; this makes it automatic) | 1 |
-| B | **Steam's release** (`game.bin`, read like `game.gog`), in the manager and the editor | 1 |
+| done 0.1.60 / 0.2.7 | **Steam's release** (`game.bin`, read like `game.gog`), in the manager and the editor | 1 |
 | C | **A list of known mods** (a JSON index on GitHub that the manager can read, opt-in) | 1 |
 
 ---
@@ -554,87 +554,73 @@ couplings and treats a group as one unit when it reports a conflict:
 
 ### Its mod support, and our `.uwmod`
 
-From its `Docs/MOD-SUPPORT-PLAN.md` (read 2026-11-09):
-- **Mods folder:** `<user folder>\Mods\<mod-id>\mod.json` (id, name, version, author,
-  loadOrder, requires, description, kind) with `rules.json`, language files, table patches and
-  pictures of its own; folders or zips. Enabled per installation in `settings.json`
-  (`EnabledMods`, ordered), with an in-game Mods window to come. `requires` takes
-  `"author.mod >= 1.0"` and loads the required mod first (after OpenXcom's `master`).
-- **`.uwmod` "supported out of the box", decided 2026-11-08:** a `.uwmod` in the Mods folder is
-  read as it is; its deltas are applied **in memory** to the extracted originals, base and
-  result SHA-256 checked, a mod for another release refused, game files never written. The
-  supported-build check runs on the original executable before the deltas, so a moved start
-  square comes through.
-- **But in 0.18.0 nothing reads the mods yet** (its release notes): the folder and the
-  catalogue (`UWModManifest.cs` with `PackageExtension = ".uwmod"`, `UWModCatalog.cs`,
-  `UWMods.cs`) exist, the delta reader is the next step.
+**Updated 2026-12-11** from PQMarine's issue #2 on this repository and checked against
+Revisited's own `Docs/MOD-TOOLS.md` and source at 0.31.2 (`UWModOrder.cs`, `UWModCatalog.cs`,
+`UWModFolderArgument.cs`, `Assets/Editor/UWFeaturesBuildFile.cs`). The plan of 2026-11-09
+(`EnabledMods` in `settings.json`) is out of date: the current source has no `EnabledMods`.
+- **Mods folder:** `<user folder>\Mods`, one level of sub-folders allowed. A mod is a folder
+  with a `mod.json`, a zip with one, or an editor package (`.uwmod`). File names are free; the
+  game knows a mod by the id in its `mod.json` (our package's `id`).
+- **On and off: `Mods/order.json`**, `{ "order": [ids], "disabled": [ids] }`. Every mod in the
+  folder is on unless `disabled` names it; mods `order` does not name load after those it names,
+  alphabetically. No file: all on. `settings.json` holds nothing about mods. The game's Mods
+  window writes the file and keeps ids it does not know; a tool should do the same. Changes
+  take effect at the next start or load, so writing it while the game runs is safe.
+- **`.uwmod` is applied by the game** (from 0.19.0): whole or not at all, base and result SHA-256
+  checked, into a copy `GameData/UW1-mods` beside its extracted originals; game files never
+  written. Two packages changing the same file: the later one is refused, so a mod set must
+  still be sent as one merged package (part 3).
+- **`features.json`** beside `UR.exe` (from the first release after 0.20.2): `version`, `games`,
+  `preview`, `uwmod.formats` / `uwmod.games`, `mods.folderArgument`, the user folder rules.
+- **`-mods <folder>`**: one start with another Mods folder and its `order.json`, leaving the
+  player's alone (for the editor's Run in Underworld Revisited).
+- **Steam's `game.bin`** is the same ISO 9660 image as `game.gog` (for UW1 the same bytes).
+- **`uwdump uwmod-check <game> --pack <file>`** (in Revisited's TranslationKit) checks a package
+  with the game's own code; exit code 0 applies, 1 not applied, 2 not a format 2 package.
+- Each save folder gets a `UWR.json` recording the packages it was saved with.
 
-So the right integration is **not** to write files anywhere: the manager puts the package into
-Revisited's Mods folder and enables it; Revisited applies it. That keeps the install and the
-extracted cache untouched, and needs no copy of the game. Writing into `GameData\UW1` would
-work today for some files, but a re-extraction wipes it, an extra file can crash the loader,
-and it would fight Revisited's own design. Not offered.
+### The plan (steps 1 and 2 built 2026-12-11, manager 0.2.7)
 
-### The plan
+**`TargetKind.Revisited`** (beside Dos and Exhumed), `RevisitedGame.cs`:
+- **Add Underworld Revisited…** / `uwmod add-revisited FOLDER [--game uw1|uw2] [--user-folder DIR]`:
+  the folder of `UR.exe` or `UR.x86_64` with `UR_Data`. The user folder is `UserData` beside it
+  when `portable.txt` or `UserData` is there, else Unity's folder for the platform.
+- **Version:** read from `features.json`. A build without it gets a note (older than the first
+  release after 0.20.2), not a refusal; a build whose `uwmod.formats` lacks 2, or whose
+  `uwmod.games` lacks the mod's game, refuses the mod.
+- **Use a mod:** copy the `.uwmod` from the library to `Mods\uwmm-<id>@<version>.uwmod`, delete
+  the manager's other `uwmm-*.uwmod`, and take the id out of `order.json`'s `disabled` if it is
+  there (every other key and entry kept). **The original game** deletes the manager's packages.
+  Mods added by hand stay, on or off. No need to refuse while the game runs.
+- **Checks before Use:** the mod's bases against Revisited's extracted copy (`GameData\UW1` or
+  `UW2` in the user folder) once it exists; before the first start, a note that the game checks
+  it itself. A note when the mod changes the executable beyond what Revisited reads (the start
+  square and the 3D models), and when the game is a preview in that build.
+- **Play:** `UR.exe` from its folder, `-portable` when the user folder is the portable one, then
+  the player's arguments. The early-exit check applies.
+- **Saved games:** in the game's own install (`UNDEROM1` / `UNDEROM2` beside `game.gog` or
+  `game.bin`), which the manager does not know, so the game page shows a note and no slots.
+  Saves per mod (swapping the slots, copying `UWR.json` along) waits for the install's path.
+- **Forget** takes the manager's package out of `Mods`.
 
-**A new kind of game, `TargetKind.Revisited`** (beside Dos and Exhumed):
-- **Add Underworld Revisited…** (app) / `uwmod add-revisited FOLDER [--game uw1|uw2]`: the
-  folder of `UR.exe` or `UR.x86_64` with `UR_Data`. The manager works out the user folder
-  (portable if `portable.txt` or `UserData\` is there, else Unity's folder for the platform) and
-  shows it; a box lets the player point elsewhere.
-- **Version:** read from the build (to be agreed with PQMarine: a `-features` / `--version`
-  answer as Exhumed's `--features`, or a small `version.txt`; meanwhile `README.txt`'s first
-  line, or `UR_Data\globalgamemanagers`' bundle version). The game page says which version and
-  whether it applies `.uwmod` yet ("Revisited 0.18.0 keeps the mod but does not apply it yet;
-  0.19 or later will").
-- **Use a mod:** copy the `.uwmod` from the library to `Mods\uwmm-<id>@<version>.uwmod`
-  (prefixed so the manager knows its own), and in `settings.json` put that id into
-  `EnabledMods`, removing any other `uwmm-` entry of this game. Mods added by hand
-  stay where they are, enabled or not; the manager never touches them. **The original game**
-  removes the manager's entry and file.
-- **`settings.json` is edited, not rewritten:** read as JSON, change only `EnabledMods`, keep
-  every other key and its order, write through `Files.WriteAtomic`, and refuse (with a message)
-  while Revisited is running, since it saves its settings on exit.
-- **A mod set** (part 3): the merged files are exported as one `.uwmod` and that one is used, so
-  Revisited never has to stack two of our packages over one file. If Revisited learns to stack
-  `.uwmod`s itself, the manager could pass the ordered list instead; agree with PQMarine first.
-- **Checks before Use:** the mod is for UW1 (UW2 only once Revisited's UW2 leaves preview, with a
-  warning till then); the game Revisited extracted is GOG's (the hashes in `GameData\UW1` against
-  the mod's bases: the same originals as the DOS release, checked on 2026-11-06); a mod whose
-  executable change is more than the start square gets a note that Revisited reads only the start
-  square and the 3D models from the executable.
-- **Play:** `UR.exe` (with the player's start options, as for Exhumed); `-portable` when the
-  manager's target is portable. The early-exit check (`Launcher.EarlyExit`) applies.
-- **Saved games:** Revisited saves into the GOG install's `UNDEROM1\SAVE1-4`, shared with the DOS
-  game and between mods. The game page says so; before switching mods the manager backs up the
-  four slots (the existing saved-game backup), and offers to restore the mod's own slots after
-  switching back (a "saves per mod" option, off by default, that swaps the slots when the mod
-  changes).
-- **Exhumed-like homes are not needed:** Revisited's own settings and rules stay the player's.
+**Coordination with PQMarine:** answered in issue #2 (`features.json`, `order.json`, `-mods`,
+`game.bin`). Still open there: `tags` and `load_after` are not read yet, and PQMarine offers a
+`UR.exe -check-mod <file>`; `uwdump uwmod-check` already does that from the TranslationKit.
 
-**Coordination with PQMarine** (an issue on their repository, after Karl agrees):
-1. A machine-readable version and capability answer (`UR.exe -features`: `uwmod 2`,
-   `start-square`, `uw2`, `portable`), so the manager does not guess from file names.
-2. Confirm the manager may add and remove `EnabledMods` entries, and how they want the ids named.
-3. What happens with two `.uwmod`s changing the same file (refuse, or the later wins per file):
-   the manager will send one merged package either way.
-4. Share the optional metadata fields (`tags`, `requires` with `>=` versions, `load_after`) so a
-   `.uwmod` means the same in both programs; our part 3 adopts their `requires` syntax.
-
-**Steps (2–3 days, the first two usable before Revisited applies mods):**
-1. `TargetKind.Revisited`, detection, user folder, version, Add/Forget, game page, CLI (1 day).
-2. Use / original game through `Mods\` and `EnabledMods`, Play, the saved-game note and backup
-   (1 day). Tests: a fake Revisited folder (an empty `UR.exe`, a `settings.json` with other keys
-   and another mod enabled): Use writes only our file and entry and keeps the rest byte for byte
-   apart from `EnabledMods`; the original game removes them; portable and normal folders; a
-   running Revisited refuses.
-3. When Revisited's reader ships: a real-game test (`UWMM_TEST_REVISITED` set to a build, as
-   `UWMM_TEST_UW1PORT` is for Exhumed) that starts it with a start-square mod and reads its
-   `Player.log` for the square, then the manual and README.
+**Steps:**
+1. Done 2026-12-11: `TargetKind.Revisited`, detection, user folder, version, Add/Forget, game
+   page, CLI.
+2. Done 2026-12-11: Use / original game through `Mods\` and `order.json`, Play, the saved-game
+   note. Tests: `RevisitedTests.cs` (features.json, portable folder, `order.json` kept but for
+   our id, switching and the original game with a player's own mod left alone, a build that
+   does not apply format 2, an older build without `features.json`, Forget).
+3. Next: a real-game test (`UWMM_TEST_REVISITED` set to a build, as `UWMM_TEST_UW1PORT` is for
+   Exhumed) that starts it with a start-square mod and reads its `Player.log` for the square;
+   optionally run `uwdump uwmod-check` before Use when the player has the TranslationKit.
 
 **Related, for the editor:** **Run and Test ▸ Run in Underworld Revisited** later: make a mod of
-the unsaved and saved changes in memory, drop it into a portable copy's `Mods\` and start it.
-And `GogImage` could read Steam's `game.bin` (a raw CD image) as Revisited does, so the editor
+the unsaved and saved changes in memory, put it into a folder of its own and start Revisited
+with `-mods <folder>`. `GogImage` reads Steam's `game.bin` since editor 0.1.60, so the editor
 and the manager also open the Steam release.
 
 ---
@@ -803,7 +789,7 @@ are estimates.
 | 1 | §0 trap drag fix. §2.1 fixes in the readers (`Archive`, `StringsPak`, `StringsPakFile`, `GraphicsCodec`, free lists, XMI depth, BDF) and `GameFileException`; `settings.json.bad`; `tests/Robustness.Tests` with the truncation sweep | no reader crashes on a cut file. **Done 2026-11-09** (editor 0.1.22, manager 0.2.5); the sweep also found `GrFile.Decode` reading past a cut picture file, now refused |
 | 2 | §2.1 field fuzz and level block fuzz; damage reported instead of skipped (World check, randomizer). §2.2 every write through `SafeFile`, unique `.tmp` names swept at open | fuzz runs clean on 2,000 seeds per file kind. **Done 2026-11-09** (editor 0.1.23, manager 0.2.6). The fuzz found a STRINGS.PAK block shorter than its own table, a string with code 1 taken for a menu marker in the decompiler, and object copying that grew exponentially on looping lists; all fixed, their seeds kept as cases. Found too: the conversation structurer costs 5 million steps and about 700 MB of short-lived allocations on UW1's conversation #4 (its tentative loop pass, `StructuredBuild.cs`); now capped at four times that, but worth making cheaper |
 | 3 | §2.2 Save all as a transaction; the start square, pixel editor and slot names into the unsaved changes; files changed outside detected; read-only, locked, full-disk, long and Unicode path tests | no save can leave a half-written game |
-| 4 | Part 4 steps 1–2: `TargetKind.Revisited`, Use and the original game through `Mods\` and `EnabledMods`, Play, saved-game note; the issue for PQMarine drafted for Karl | the manager hands Revisited a mod |
+| 4 | Part 4 steps 1–2: `TargetKind.Revisited`, Use and the original game through `Mods\` and `order.json` (not `EnabledMods`: see part 4), Play, saved-game note | the manager hands Revisited a mod. **Done 2026-12-11** (manager 0.2.7), after PQMarine's issue #2 |
 | 5–6 | Part 3 step 1 (sets of mods with no file in common), "what a mod changes in words" (§1.2, shared), export a set as one `.uwmod` | portraits + music play together, in DOS, Exhumed and Revisited |
 | 7–10 | Part 3 step 2 (structured merges, conflicts page, load order, coupled units, checks after merging) | two mods on one file merge or show their conflicts |
 | 11–12 | §2.3 random command sessions with shrinking; texture-map rollback; undo for strings, player, globals and tables; checkpoints for every unsaved kind | everything undoable, everything checkpointed |
@@ -828,5 +814,5 @@ day 33.
 - **From the last handoffs, still to try by hand:** File ▸ Open GOG's game.gog with both folder
   choices; the manager's Add a DOS game on a GOG install, apply, Play, Forget; the Balance
   windows on a real mod; the Start options panel. Nothing is pushed since 0218cc1e.
-- **Underworld Revisited moves fast:** check its `Docs/MOD-SUPPORT-PLAN.md` and release notes
-  before part 4's day; what is written here is as of 0.18.0.
+- **Underworld Revisited moves fast:** its `Docs/MOD-TOOLS.md` is the reference for tools;
+  part 4 was checked against it at 0.31.2 (2026-12-11).

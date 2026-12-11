@@ -61,6 +61,13 @@ it a mod (**Tools ▸ Mods ▸ Make a mod**) and use it with the mod manager, wh
 copy of the game for GOG's installs (see `ModManager/README.md`), or run the copy from the
 editor (Run and Test).
 
+**Steam's release** (since 2026-11-05) keeps the same ISO image as `game.bin`, in
+`steamapps/common/Ultima Underworld I` (or `II`) beside `UNDEROM1` or `UNDEROM2`. The editor
+reads it exactly like `game.gog`: open it with File ▸ Open GOG's game.gog… (the file picker
+shows `game.bin` too), or open the Steam folder with Open game folder. Underworld Revisited's
+author reports that the first game's `game.bin` is byte for byte GOG's `game.gog`, so its
+hash is recognised; an image of another hash is copied only when you say so, as above.
+
 **Open recent** keeps both: the copy's folder, to go on editing it, and `game.gog`, shown as
 "Start over from …", which makes a fresh copy (the copies made before stay where they are).
 

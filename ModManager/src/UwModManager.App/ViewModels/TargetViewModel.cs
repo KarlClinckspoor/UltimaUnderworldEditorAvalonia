@@ -54,10 +54,15 @@ public sealed partial class TargetViewModel : ViewModelBase
 
     public bool IsDos => Target.Kind == TargetKind.Dos;
     public bool IsExhumed => Target.Kind == TargetKind.Exhumed;
+    public bool IsRevisited => Target.Kind == TargetKind.Revisited;
+    public bool HasSaves => Manager.HasSaves(Target);
+    /// <summary>Revisited takes no settings file from the manager: only arguments.</summary>
+    public bool HasConfigFile => !IsRevisited;
     public string Header => Target.Name;
-    public string Kind => (Target.IsGogCopy ? "DOS game from GOG's game.gog, a copy in the manager's folder" : IsDos ? "DOS game, changed in place" : "Underworld Exhumed, a home folder per mod") +
+    public string Kind => (Target.IsGogCopy ? "DOS game from GOG's game.gog, a copy in the manager's folder" : IsDos ? "DOS game, changed in place"
+        : IsRevisited ? "Underworld Revisited, which applies the mod in its Mods folder itself" : "Underworld Exhumed, a home folder per mod") +
         " · " + (Target.Game == "uw2" ? "Ultima Underworld II" : "Ultima Underworld");
-    public string Folder => Target.Folder + (IsExhumed ? "\n" + Target.PortExe : "");
+    public string Folder => Target.Folder + (IsExhumed ? "\n" + Target.PortExe : IsRevisited ? "\n" + RevisitedGame.ModsFolder(Target) : "");
     public bool HasLocalChanges => LocalChanges.Length > 0;
     public string UltimaHacksCredit => Hacks.Credit;
 
@@ -65,9 +70,11 @@ public sealed partial class TargetViewModel : ViewModelBase
 
     [ObservableProperty] private string _extraArguments;
     [ObservableProperty] private string _extraConfig;
-    public string ArgumentsHint => IsDos ? "More DOSBox options, e.g. -fullscreen" : "More options for the port, e.g. --scale 4 --mouse lock --no-aspect";
+    public string ArgumentsHint => IsDos ? "More DOSBox options, e.g. -fullscreen" : IsRevisited ? "More options for UR.exe, e.g. a language" : "More options for the port, e.g. --scale 4 --mouse lock --no-aspect";
     public string ConfigHint => IsDos ? "A DOSBox .conf of your own, read last" : "A settings file of your own (key=value lines)";
-    public string StartOptionsNote => IsDos
+    public string StartOptionsNote => IsRevisited
+        ? "Underworld Revisited is started from its folder (with -portable when its user folder is the portable one), then these arguments."
+        : IsDos
         ? "DOSBox gets the setups above, then your settings file (a .conf: DOSBox reads it last, so its settings win, e.g. [sdl] fullscreen=false), then these arguments."
         : "Your settings file's key=value lines (as in uw1port.cfg, e.g. scale=4) are copied into the home's settings file at each start; start-square and exe-patch stay the mod's. The arguments come after the manager's.";
 
@@ -96,7 +103,7 @@ public sealed partial class TargetViewModel : ViewModelBase
     {
         Choices.Clear();
         Choices.Add(new ModChoice { Key = null, Title = "The original game", Detail = "no mod", InUse = Target.ActiveMod == null,
-            Description = IsDos ? "Every file as it was when the manager took the folder over." : "The game as Exhumed plays it, in a home folder of its own." });
+            Description = IsDos ? "Every file as it was when the manager took the folder over." : IsRevisited ? "No package of the manager's in the Mods folder (mods you put there yourself stay on)." : "The game as Exhumed plays it, in a home folder of its own." });
         foreach (var e in M.Library.List().Where(e => e.Game == Target.Game))
         {
             var mf = e.Package;
@@ -144,6 +151,14 @@ public sealed partial class TargetViewModel : ViewModelBase
             }
             foreach (var c in DosGame.CdImageConfs(Target.Folder)) StatusLines.Add($"{c} runs the game from GOG's CD image (game.gog), which never sees the folder's files.");
         }
+        else if (IsRevisited)
+        {
+            var f = Target.RevisitedFeatures;
+            StatusLines.Add(f == null ? "Version: older than the first release after 0.20.2 (no features.json). Releases from 0.19.0 on apply .uwmod packages."
+                : $"Underworld Revisited {f.Version}: applies .uwmod format {string.Join(", ", f.UwmodFormats)} to {string.Join(", ", f.UwmodGames)}" + (f.Preview.Count > 0 ? $" ({string.Join(", ", f.Preview)} still a preview)." : "."));
+            StatusLines.Add("Mods folder: " + RevisitedGame.ModsFolder(Target) + ". The game reads it at its next start or load.");
+            if (RevisitedGame.ExtractedGame(Target) == null) StatusLines.Add("Underworld Revisited has not extracted the game yet: start it once so the manager can check mods against your copy.");
+        }
         else
         {
             var missing = Target.PortExe == null ? new List<string>() : Launcher.MissingDlls(Target.PortExe);
@@ -156,7 +171,8 @@ public sealed partial class TargetViewModel : ViewModelBase
         OnPropertyChanged(nameof(HasLocalChanges));
 
         Slots.Clear();
-        foreach (var s in Saves.List(M.SavesFolder(Target))) Slots.Add(new SlotItem { Slot = s });
+        if (HasSaves)
+            foreach (var s in Saves.List(M.SavesFolder(Target))) Slots.Add(new SlotItem { Slot = s });
     }
 
     /// <summary>A box ticked: the home's settings file changes now (names the port knows but this build does not list are kept).</summary>
@@ -178,7 +194,12 @@ public sealed partial class TargetViewModel : ViewModelBase
             Busy = true;
             try
             {
-                if (IsExhumed)
+                if (IsRevisited)
+                {
+                    string? p = await Task.Run(() => M.UseRevisited(Target, choice.Key));
+                    main.Status = $"{Target.Name}: {choice.Title}" + (p != null ? $" ({p}); the game applies it at its next start or load." : ".");
+                }
+                else if (IsExhumed)
                 {
                     string home = await Task.Run(() => M.UseExhumed(Target, choice.Key));
                     main.Status = $"{Target.Name}: {choice.Title} (home {home}).";
@@ -212,7 +233,7 @@ public sealed partial class TargetViewModel : ViewModelBase
     {
         await main.Guard(async () =>
         {
-            if (IsDos && (Target.ActiveMod != (Selected?.Key) || Target.UltimaHacks != UltimaHacks))
+            if ((IsDos && (Target.ActiveMod != (Selected?.Key) || Target.UltimaHacks != UltimaHacks)) || (IsRevisited && Target.ActiveMod != Selected?.Key))
             {
                 int a = await main.Dialogs.Ask("Not applied yet", "Your choice is not applied yet: the folder still has " + (Target.ActiveMod ?? "the original game") + ". Apply it first?", "Apply, then play", "Play as it is", "Cancel");
                 if (a == 2 || a < 0) return;
@@ -312,7 +333,8 @@ public sealed partial class TargetViewModel : ViewModelBase
     async Task Remove()
     {
         bool modded = IsDos && Target.Written.Count > 0;
-        string files = Target.IsGogCopy ? "The manager's copy of the game is deleted with it (kept if it holds saved games); the GOG install stays as it is." : "Its files stay as they are.";
+        string files = Target.IsGogCopy ? "The manager's copy of the game is deleted with it (kept if it holds saved games); the GOG install stays as it is."
+            : IsRevisited ? "The manager's package is taken out of its Mods folder; mods you put there yourself stay." : "Its files stay as they are.";
         int a = await main.Dialogs.Ask("Forget " + Target.Name, modded
             ? "The folder has a mod in place. The manager will put the original game back before it forgets the folder." + (Target.IsGogCopy ? " " + files : "")
             : "The manager will forget this game. " + files,

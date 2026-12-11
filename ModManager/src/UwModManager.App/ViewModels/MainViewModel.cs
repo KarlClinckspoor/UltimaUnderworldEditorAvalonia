@@ -58,7 +58,7 @@ public sealed partial class MainViewModel : ViewModelBase
     {
         var t = item.Target!;
         string mod = t.ActiveMod == null ? "original" : Manager.Library.Find(t.ActiveMod)?.Name ?? t.ActiveMod;
-        item.Subtitle = (t.Kind == TargetKind.Dos ? "DOS" : "Exhumed") + " · " + mod + (t.UltimaHacks ? " · UltimaHacks" : "");
+        item.Subtitle = t.Kind.ToString() + " · " + mod + (t.UltimaHacks ? " · UltimaHacks" : "");
     }
 
     public void UpdateSubtitles() { foreach (var g in Games) UpdateSubtitle(g); }
@@ -163,6 +163,29 @@ public sealed partial class MainViewModel : ViewModelBase
             await Dialogs.Tell("Added " + t.Name, t.Features == null
                 ? "This build does not report its mod features (--features). Mods that change only the game's data files play in it, but a moved start square or patches to the executable need a build from the fork's modding branch."
                 : $"Start square: {(t.Features.StartSquare ? "yes" : "no")}. Executable data patches: {(t.Features.ExePatch ? "yes" : "no")}. Enhancements: {string.Join(", ", t.Features.Enhancements)}.");
+        });
+    }
+
+    [RelayCommand]
+    async Task AddRevisited()
+    {
+        string? folder = await Dialogs.PickFolder("Underworld Revisited's folder (with UR.exe or UR.x86_64 and UR_Data)");
+        if (folder == null) return;
+        int g = await Dialogs.Ask("Which game?", "Underworld Revisited plays both games. Which one do you want to add mods to?", "Ultima Underworld", "Ultima Underworld II", "Cancel");
+        if (g is < 0 or > 1) return;
+        await Guard(async () =>
+        {
+            var t = Manager.AddRevisited(folder, g == 0 ? "uw1" : "uw2");
+            var notes = new List<string>
+            {
+                "A mod you use here is put into Underworld Revisited's Mods folder (" + RevisitedGame.ModsFolder(t) + "), and the game applies it itself at its next start or load. The game's files and its settings are never changed, and mods you put there yourself stay as they are.",
+                t.RevisitedFeatures == null
+                    ? "This build has no features.json, so it is older than the first release after 0.20.2. Releases from 0.19.0 on apply .uwmod packages."
+                    : $"Underworld Revisited {t.RevisitedFeatures.Version} applies .uwmod packages (format {string.Join(", ", t.RevisitedFeatures.UwmodFormats)}).",
+            };
+            if (t.ActiveMod != null) notes.Add("Its Mods folder already has the manager's package of " + t.ActiveMod + ".");
+            RefreshGames(t);
+            await Dialogs.Tell("Added " + t.Name, string.Join("\n\n", notes));
         });
     }
 

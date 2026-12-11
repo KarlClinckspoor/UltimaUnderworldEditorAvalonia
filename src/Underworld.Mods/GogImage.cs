@@ -21,6 +21,14 @@ namespace Underworld.Mods
     {
         public const string FileName = "game.gog";
 
+        /// <summary>Steam's release (since 2026-11-05) keeps the same ISO 9660 image as game.bin
+        /// (Underworld Revisited's Docs/MOD-TOOLS.md: for the first game byte for byte GOG's game.gog;
+        /// its own reader is Assets/UWDataImport/UWGogInstall.cs). Read exactly like game.gog.</summary>
+        public const string SteamFileName = "game.bin";
+
+        /// <summary>The names an install's image goes by, in the order they are looked for.</summary>
+        public static readonly string[] FileNames = { FileName, SteamFileName };
+
         /// <summary>SHA-256 of the images this code was checked against: GOG's 2025 release of
         /// Ultima Underworld 1+2 (the same 33,867,776-byte image in both installs).</summary>
         public static readonly IReadOnlyDictionary<string, string> Known = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -122,11 +130,17 @@ namespace Underworld.Mods
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { return false; }
         }
 
-        /// <summary>game.gog in a folder (any letter case), or null.</summary>
+        /// <summary>game.gog in a folder (any letter case), else Steam's game.bin, or null.</summary>
         public static string Find(string folder)
         {
             if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) return null;
-            return Directory.EnumerateFiles(folder).FirstOrDefault(f => string.Equals(Path.GetFileName(f), FileName, StringComparison.OrdinalIgnoreCase));
+            var files = Directory.EnumerateFiles(folder).ToList();
+            foreach (string name in FileNames)
+            {
+                string found = files.FirstOrDefault(f => string.Equals(Path.GetFileName(f), name, StringComparison.OrdinalIgnoreCase));
+                if (found != null) return found;
+            }
+            return null;
         }
 
         /// <summary>

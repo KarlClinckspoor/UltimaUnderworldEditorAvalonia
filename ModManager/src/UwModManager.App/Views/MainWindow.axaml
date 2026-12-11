@@ -28,6 +28,7 @@
         <StackPanel DockPanel.Dock="Bottom" Spacing="6" Margin="0,8,0,0">
           <Button Content="Add a DOS game…" Command="{Binding AddDosCommand}" HorizontalAlignment="Stretch" />
           <Button Content="Add Underworld Exhumed…" Command="{Binding AddExhumedCommand}" HorizontalAlignment="Stretch" />
+          <Button Content="Add Underworld Revisited…" Command="{Binding AddRevisitedCommand}" HorizontalAlignment="Stretch" />
         </StackPanel>
         <DockPanel>
           <TextBlock DockPanel.Dock="Top" Text="GAMES" Classes="h" Margin="4,0,0,4" />

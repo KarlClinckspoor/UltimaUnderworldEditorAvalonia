@@ -14,7 +14,8 @@ was brought in with its history from `KarlClinckspoor/UltimaUnderworldsModManage
   result, so a mod installs only on those originals, and then gives back, byte for byte, the
   files its author saved. A mod made from other files (another release, another mod) is refused
   before anything is written.
-- **One mod at a time.** Pick a mod or "The original game" for each game you added.
+- **One mod at a time.** Pick a mod or "The original game" for each game you added (DOS,
+  Underworld Exhumed or Underworld Revisited).
 - **GOG's current release** (2025) plays from a CD image, `game.gog`, beside a small
   `UNDEROM1` or `UNDEROM2` folder; there are no game files to change. Choose the install's
   folder with **Add a DOS game…** (or `uwmod add-dos FOLDER`). The manager checks the image's
@@ -56,6 +57,25 @@ was brought in with its history from `KarlClinckspoor/UltimaUnderworldsModManage
   manager's boxes and the game's settings menu both change it, Play leaves it as it is, and the
   boxes show what the game saved once it closes. A mod's new home starts with the
   enhancements last chosen.
+- **Steam's release** keeps the same CD image as `game.bin` (beside `UNDEROM1` or
+  `UNDEROM2` in `steamapps/common/Ultima Underworld I` or `II`). **Add a DOS game…** on that
+  folder reads it exactly like `game.gog`.
+- **Underworld Revisited** (PQMarine's reimplementation, `UR.exe` or `UR.x86_64`) is never
+  changed either: **Add Underworld Revisited…** (or `uwmod add-revisited FOLDER [--game uw1|uw2]`)
+  takes the folder it was unpacked into. Its user folder is `UserData` beside it when it is
+  portable (a `portable.txt` or `UserData` there), else Unity's folder for the platform
+  (`--user-folder` to choose another). Using a mod copies its package into that folder's
+  `Mods` as `uwmm-ID@VERSION.uwmod`, takes the manager's other packages out, and takes the
+  mod's id out of `Mods/order.json`'s `disabled` list if the game's Mods window switched it
+  off; every other entry of `order.json` is kept. The game applies the package itself, in
+  memory, at its next start or load. The original game takes the manager's packages out.
+  Mods the player put there by hand stay, and the game's `settings.json` is never touched
+  (it holds nothing about mods). The build's `features.json` says which `.uwmod` formats and
+  games it applies; a build without one (older than the first release after 0.20.2) gets a
+  note, not a refusal. A mod is checked against Revisited's own extracted copy of the game
+  (`GameData/UW1` or `UW2` in the user folder) once the game has been started. Saved games are
+  in the game's own install, shared with the DOS game, so the manager shows none for it.
+  All of this follows Revisited's `Docs/MOD-TOOLS.md`.
 - **Play** starts DOSBox on a DOS folder with GOG's own setups (`dosbox*.conf` in the folder).
   A folder without them gets a setup with GOG's settings for the two games (an S3 SVGA machine
   with 16 MB, EMS and XMS, maximum cycles, a Sound Blaster Pro at 220/7/1 and an MPU-401, full

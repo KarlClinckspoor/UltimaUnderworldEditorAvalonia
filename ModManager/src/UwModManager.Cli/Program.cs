@@ -26,6 +26,11 @@ Targets (games the manager installs mods into):
   add-exhumed PORT [--data FOLDER] [--name N]
                                       add an Exhumed build (uw1port/uw2port) and the game
                                       folder it reads
+  add-revisited FOLDER [--game uw1|uw2] [--user-folder DIR] [--name N]
+                                      add Underworld Revisited (the folder of UR.exe or
+                                      UR.x86_64); its user folder is UserData beside it when
+                                      portable, else Unity's, unless --user-folder. A mod goes
+                                      into the user folder's Mods, and the game applies it
   remove TARGET                       forget a target (a DOS folder must have the original
                                       game back first: uwmod use TARGET --original)
   status TARGET                       show the mod in use, files changed outside the manager,
@@ -119,6 +124,18 @@ TARGET is a target's id or name; MOD is a library key (id@version), or a .uwmod 
                     $"Features: start square {(t.Features.StartSquare ? "yes" : "no")}, executable data patches {(t.Features.ExePatch ? "yes" : "no")}.");
                 return 0;
             }
+            case "add-revisited":
+            {
+                string? name = Take(a, "--name"), gameArg = Take(a, "--game"), user = Take(a, "--user-folder");
+                if (gameArg is not (null or "uw1" or "uw2")) throw new ArgumentException("--game is uw1 or uw2");
+                var t = m.AddRevisited(Arg(a, 0, "FOLDER"), gameArg ?? "uw1", user, name);
+                Console.WriteLine($"Added {t.Name} ({t.Id}), user folder {t.RevisitedUserFolder}.");
+                Console.WriteLine(t.RevisitedFeatures == null
+                    ? "This build has no features.json, so it is older than the first release after 0.20.2 (releases from 0.19.0 on apply .uwmod packages)."
+                    : $"Underworld Revisited {t.RevisitedFeatures.Version}: applies .uwmod format {string.Join(", ", t.RevisitedFeatures.UwmodFormats)} to {string.Join(", ", t.RevisitedFeatures.UwmodGames)}.");
+                if (t.ActiveMod != null) Console.WriteLine($"Its Mods folder already has the manager's package of {t.ActiveMod}.");
+                return 0;
+            }
             case "remove":
             {
                 string? note = m.Remove(m.Get(Arg(a, 0, "TARGET")));
@@ -140,6 +157,11 @@ TARGET is a target's id or name; MOD is a library key (id@version), or a .uwmod 
                     Console.WriteLine(local.Count == 0 ? "No changes made outside the manager." : "Changed outside the manager: " + string.Join(", ", local));
                     foreach (var o in t.Overwritten)
                         Console.WriteLine($"Overwritten when told to, {o.When:yyyy-MM-dd HH:mm}: {o.File}, kept in the vault as {o.Sha}");
+                }
+                else if (t.Kind == TargetKind.Revisited)
+                {
+                    Console.WriteLine("Mods folder: " + RevisitedGame.ModsFolder(t));
+                    Console.WriteLine(t.RevisitedFeatures == null ? "Version: older than the first release after 0.20.2 (no features.json)" : "Version: " + t.RevisitedFeatures.Version);
                 }
                 else Console.WriteLine("Home: " + ExhumedGame.HomeFor(m.Paths, t, t.ActiveMod));
                 return 0;
@@ -178,6 +200,14 @@ TARGET is a target's id or name; MOD is a library key (id@version), or a .uwmod 
                     if (problems.Count > 0) { Console.Error.WriteLine("uwmod: the mod cannot be used here: " + string.Join("; ", problems)); return 1; }
                     foreach (var n in m.Notes(t, mf)) Console.WriteLine("Note: " + n);
                 }
+                if (t.Kind == TargetKind.Revisited)
+                {
+                    if (uh) Console.WriteLine("Note: UltimaHacks is for the DOS game.");
+                    if (dry) { Console.WriteLine("Would " + (key == null ? "take the manager's package out of " : "put " + key + " into ") + RevisitedGame.ModsFolder(t)); return 0; }
+                    string? p = m.UseRevisited(t, key);
+                    Console.WriteLine($"{t.Name}: {key ?? "the original game"}" + (p != null ? $" ({p}); the game applies it at its next start or load." : "."));
+                    return 0;
+                }
                 if (t.Kind == TargetKind.Exhumed)
                 {
                     if (uh) Console.WriteLine("Note: UltimaHacks is for the DOS game; Exhumed has its own enhancements.");
@@ -208,6 +238,7 @@ TARGET is a target's id or name; MOD is a library key (id@version), or a .uwmod 
             case "saves":
             {
                 var t = m.Get(Arg(a, 0, "TARGET"));
+                if (!Manager.HasSaves(t)) { Console.WriteLine("Underworld Revisited keeps its saved games in the game's own install (UNDEROM1 or UNDEROM2), shared with the DOS game."); return 0; }
                 foreach (var s in Saves.List(m.SavesFolder(t))) Console.WriteLine(s);
                 return 0;
             }

@@ -28,9 +28,9 @@ namespace UwEditor.App
             {
                 var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
                 {
-                    Title = "Open GOG's game.gog (in the Ultima Underworld or Ultima Underworld 2 folder)",
+                    Title = "Open GOG's game.gog or Steam's game.bin (in the Ultima Underworld or Ultima Underworld 2 folder)",
                     AllowMultiple = false,
-                    FileTypeFilter = new[] { new FilePickerFileType("GOG's game image") { Patterns = new[] { "*.gog" } }, FilePickerFileTypes.All },
+                    FileTypeFilter = new[] { new FilePickerFileType("GOG's or Steam's game image") { Patterns = new[] { "*.gog", "game.bin" } }, FilePickerFileTypes.All },
                 });
                 path = files.FirstOrDefault()?.TryGetLocalPath();
             }
@@ -49,7 +49,9 @@ namespace UwEditor.App
         {
             if (string.IsNullOrWhiteSpace(path)) return false;
             string p = path.Trim().Trim('"');
-            return p.EndsWith(".gog", StringComparison.OrdinalIgnoreCase) && File.Exists(p);
+            return (p.EndsWith(".gog", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(Path.GetFileName(p), Underworld.Mods.GogImage.SteamFileName, StringComparison.OrdinalIgnoreCase))
+                && File.Exists(p);
         }
 
         /// <summary>Where the editor copies the games when the player does not choose: a new folder each time, in the settings folder.</summary>
