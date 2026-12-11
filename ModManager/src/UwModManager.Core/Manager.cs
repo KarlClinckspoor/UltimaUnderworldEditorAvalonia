@@ -84,8 +84,8 @@ public sealed class Manager
     public Target AddGog(string install, GameKind? game = null, string? name = null, bool unknownImage = false, Action<string>? step = null)
     {
         install = Path.GetFullPath(install);
-        string image = Underworld.Mods.GogImage.Find(install) ?? throw new InvalidOperationException(install + " holds no " + Underworld.Mods.GogImage.FileName);
-        step?.Invoke("Checking " + Underworld.Mods.GogImage.FileName + "…");
+        string image = Underworld.Mods.GogImage.Find(install) ?? throw new InvalidOperationException(install + " holds no " + Underworld.Mods.GogImage.FileName + " or " + Underworld.Mods.GogImage.SteamFileName);
+        step?.Invoke("Checking " + Path.GetFileName(image) + "…");
         string sha = Underworld.Mods.GogImage.Sha256(image);
         if (Underworld.Mods.GogImage.Release(sha) == null && !unknownImage) throw new UnknownImageException(image, sha);
         var g = game ?? Underworld.Mods.GogImage.GameOfInstall(install)
@@ -97,7 +97,7 @@ public sealed class Manager
         var t = new Target { Kind = TargetKind.Dos, Game = gameId, GogInstall = install, GogImage = image, GogImageSha = sha };
         t.Name = name ?? (g == GameKind.UW2 ? "Ultima Underworld II (GOG)" : "Ultima Underworld (GOG)");
         t.Folder = Path.Combine(Paths.Games, t.Id);
-        step?.Invoke("Copying the game out of " + Underworld.Mods.GogImage.FileName + "…");
+        step?.Invoke("Copying the game out of " + Path.GetFileName(image) + "…");
         Underworld.Mods.GogImage.Extract(image, g, t.Folder, install);
         try
         {
@@ -165,6 +165,53 @@ public sealed class Manager
         return t;
     }
 
+    /// <summary>
+    /// Adds Underworld Revisited: the folder of UR.exe or UR.x86_64 (with UR_Data). Its user folder
+    /// is the portable UserData beside it, or Unity's folder for the platform, unless one is given.
+    /// Nothing is written: a mod is only put into the user folder's Mods when it is used.
+    /// </summary>
+    public Target AddRevisited(string folder, string game = "uw1", string? userFolder = null, string? name = null)
+    {
+        folder = Path.GetFullPath(folder);
+        if (game is not ("uw1" or "uw2")) throw new ArgumentException("the game is uw1 or uw2");
+        string exe = RevisitedGame.FindExe(folder) ?? throw new InvalidOperationException(folder + " holds no UR.exe or UR.x86_64 with a UR_Data folder: choose the folder Underworld Revisited was unpacked into");
+        var same = State.Targets.FirstOrDefault(t => t.Kind == TargetKind.Revisited && t.Game == game && SamePath(t.Folder, folder));
+        if (same != null) throw new InvalidOperationException("the manager already has this game of " + folder + ", as " + same.Name);
+        var t = new Target
+        {
+            Kind = TargetKind.Revisited, Folder = folder, PortExe = exe, Game = game,
+            RevisitedUserFolder = Path.GetFullPath(userFolder ?? RevisitedGame.UserFolder(folder)),
+            RevisitedFeatures = RevisitedGame.ReadFeatures(folder),
+        };
+        t.Name = name ?? (game == "uw2" ? "Ultima Underworld II (Revisited)" : "Ultima Underworld (Revisited)");
+        // a package the manager put there before (another manager folder, or a target forgotten) counts as the one in use
+        var own = RevisitedGame.OwnPackages(t);
+        if (own.Count == 1)
+        {
+            try
+            {
+                var pkg = ModPackage.Load(own[0]);
+                if (pkg.GameId == game) { t.ActiveMod = Library.KeyOf(pkg); t.Written[Path.GetFileName(own[0])] = Files.Sha(File.ReadAllBytes(own[0])); }
+            }
+            catch (Exception) { /* not a package this version reads: Use replaces it */ }
+        }
+        State.Targets.Add(t);
+        Save();
+        return t;
+    }
+
+    /// <summary>Switches Underworld Revisited to a mod (null: the original game) through its Mods folder; returns the package's path there, or null.</summary>
+    public string? UseRevisited(Target t, string? modKey)
+    {
+        if (t.Kind != TargetKind.Revisited) throw new InvalidOperationException(t.Name + " is not Underworld Revisited");
+        t.RevisitedFeatures = RevisitedGame.ReadFeatures(t.Folder) ?? t.RevisitedFeatures;
+        LibraryEntry? e = modKey == null ? null : Library.Find(modKey) ?? throw new KeyNotFoundException("the library has no mod " + modKey);
+        if (e != null && e.Package.GameId != t.Game) throw new ModException("it is for " + e.Package.GameName);
+        string? p = RevisitedGame.Use(t, e);
+        Save();
+        return p;
+    }
+
     /// <summary>Forgets a target. A DOS folder must hold the original game first (otherwise
     /// the originals of the files a mod changed would only be in the vault, unreachable). The
     /// manager's copy of a GOG install's game is deleted with it, unless it holds saved games,
@@ -174,6 +221,11 @@ public sealed class Manager
         if (t.Kind == TargetKind.Dos && t.Written.Count > 0)
             throw new InvalidOperationException(t.Name + " has a mod in place: put the original game back first");
         string? note = null;
+        if (t.Kind == TargetKind.Revisited && RevisitedGame.OwnPackages(t).Count > 0)
+        {
+            RevisitedGame.Use(t, null);
+            note = "The manager's package was taken out of Underworld Revisited's Mods folder, so it plays the original game (mods you put there yourself stay).";
+        }
         if (t.Kind == TargetKind.Dos && Directory.Exists(t.Folder))
         {
             DosGame.DeleteMarker(t);
@@ -284,7 +336,14 @@ public sealed class Manager
     {
         var r = new List<string>();
         if (m.Game != t.GameKind) { r.Add("it is for " + m.GameName); return r; }
-        var orig = OriginalsFor(t);
+        if (t.Kind == TargetKind.Revisited)
+        {
+            r.AddRange(RevisitedGame.Problems(t, m));
+            if (r.Count > 0) return r;
+        }
+        // Revisited before its first start has no copy of the game to check against: it checks the package itself
+        var orig = t.Kind == TargetKind.Revisited ? RevisitedGame.Originals(t) : OriginalsFor(t);
+        if (orig == null) return r;
         foreach (var f in m.Files)
         {
             byte[]? b = orig(f.Path);
@@ -297,13 +356,15 @@ public sealed class Manager
     }
 
     /// <summary>Things to know before using a mod that do not stop it.</summary>
-    public List<string> Notes(Target t, ModPackage m) => ModNotes.Warnings(m);
+    public List<string> Notes(Target t, ModPackage m) =>
+        t.Kind == TargetKind.Revisited ? ModNotes.Warnings(m).Concat(RevisitedGame.Notes(t, m)).ToList() : ModNotes.Warnings(m);
 
     // ---- starting the game
 
     public ProcessStartInfo LaunchInfo(Target t)
     {
         if (t.Kind == TargetKind.Dos) return Launcher.DosBox(Paths, State.Settings, t);
+        if (t.Kind == TargetKind.Revisited) return RevisitedGame.Launch(t);
         string home = UseExhumed(t, t.ActiveMod);
         return Launcher.Exhumed(t, home);
     }
@@ -333,7 +394,18 @@ public sealed class Manager
     // ---- saves
 
     /// <summary>Where a target's saved games are: the DOS folder, or the Exhumed home of its current mod.</summary>
-    public string SavesFolder(Target t) => t.Kind == TargetKind.Dos ? t.Folder : ExhumedGame.HomeFor(Paths, t, t.ActiveMod);
+    /// <remarks>Underworld Revisited saves into the game's own install (UNDEROM1 or UNDEROM2 beside
+    /// game.gog or game.bin), which the manager does not know: <see cref="HasSaves"/> is false, and
+    /// this is its user folder, which holds no SAVE folders.</remarks>
+    public string SavesFolder(Target t) => t.Kind switch
+    {
+        TargetKind.Dos => t.Folder,
+        TargetKind.Exhumed => ExhumedGame.HomeFor(Paths, t, t.ActiveMod),
+        _ => t.RevisitedUserFolder ?? t.Folder,
+    };
+
+    /// <summary>Whether the manager knows where a target's saved games are.</summary>
+    public static bool HasSaves(Target t) => t.Kind != TargetKind.Revisited;
 
     // ---- capturing changes
 

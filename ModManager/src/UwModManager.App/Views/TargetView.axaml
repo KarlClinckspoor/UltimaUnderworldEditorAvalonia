@@ -85,9 +85,9 @@
         <StackPanel Spacing="6">
           <TextBlock Classes="dim" FontSize="12" TextWrapping="Wrap" Text="{Binding StartOptionsNote}" />
           <Grid ColumnDefinitions="Auto,8,*,8,Auto" RowDefinitions="Auto,6,Auto">
-            <TextBlock Grid.Row="0" Grid.Column="0" Text="Settings file" VerticalAlignment="Center" />
-            <TextBox Grid.Row="0" Grid.Column="2" Text="{Binding ExtraConfig}" PlaceholderText="{Binding ConfigHint}" />
-            <Button Grid.Row="0" Grid.Column="4" Content="Browse…" Command="{Binding BrowseExtraConfigCommand}" />
+            <TextBlock Grid.Row="0" Grid.Column="0" Text="Settings file" VerticalAlignment="Center" IsVisible="{Binding HasConfigFile}" />
+            <TextBox Grid.Row="0" Grid.Column="2" Text="{Binding ExtraConfig}" PlaceholderText="{Binding ConfigHint}" IsVisible="{Binding HasConfigFile}" />
+            <Button Grid.Row="0" Grid.Column="4" Content="Browse…" Command="{Binding BrowseExtraConfigCommand}" IsVisible="{Binding HasConfigFile}" />
             <TextBlock Grid.Row="2" Grid.Column="0" Text="Arguments" VerticalAlignment="Center" />
             <TextBox Grid.Row="2" Grid.Column="2" Text="{Binding ExtraArguments}" PlaceholderText="{Binding ArgumentsHint}" />
           </Grid>
@@ -95,7 +95,9 @@
       </Expander>
 
       <TextBlock Classes="h2" Text="Saved games" />
-      <ItemsControl ItemsSource="{Binding Slots}">
+      <TextBlock Classes="dim" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding !HasSaves}"
+                 Text="Underworld Revisited keeps its saved games in the game's own install (UNDEROM1 or UNDEROM2 beside game.gog or game.bin), shared with the DOS game and between mods. It notes in each save which packages it was made with." />
+      <ItemsControl ItemsSource="{Binding Slots}" IsVisible="{Binding HasSaves}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:SlotItem">
             <Border Classes="card" Margin="0,0,0,6" Padding="10,8">

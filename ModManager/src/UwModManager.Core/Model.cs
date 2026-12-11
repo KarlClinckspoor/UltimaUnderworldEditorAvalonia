@@ -9,6 +9,8 @@ public enum TargetKind
     Dos,
     /// <summary>Underworld Exhumed's port (uw1port / uw2port); mods go into a home folder of their own.</summary>
     Exhumed,
+    /// <summary>Underworld Revisited (UR.exe / UR.x86_64); the package goes into its Mods folder and the game applies it itself.</summary>
+    Revisited,
 }
 
 /// <summary>A game the manager installs mods into.</summary>
@@ -19,10 +21,15 @@ public sealed class Target
     /// <summary>"uw1" or "uw2".</summary>
     public string Game { get; set; } = "uw1";
     public TargetKind Kind { get; set; }
-    /// <summary>DOS: the game folder (UW.EXE / UW2.EXE, DATA...). Exhumed: the game folder it reads.</summary>
+    /// <summary>DOS: the game folder (UW.EXE / UW2.EXE, DATA...). Exhumed: the game folder it reads.
+    /// Revisited: the folder of its program (UR.exe or UR.x86_64, with UR_Data).</summary>
     public string Folder { get; set; } = "";
-    /// <summary>Exhumed: the port's program.</summary>
+    /// <summary>Exhumed: the port's program. Revisited: UR.exe or UR.x86_64.</summary>
     public string? PortExe { get; set; }
+    /// <summary>Revisited: its user folder (settings, the extracted game, Mods): Unity's folder, or UserData beside the program when portable.</summary>
+    public string? RevisitedUserFolder { get; set; }
+    /// <summary>Revisited: what its features.json said when last read (null: no such file, a build older than the first release after 0.20.2).</summary>
+    public RevisitedFeatures? RevisitedFeatures { get; set; }
 
     /// <summary>DOS, from GOG's 2025 release: the install, which plays from its CD image
     /// (game.gog) and is never changed. <see cref="Folder"/> is then the manager's own copy of the
@@ -47,7 +54,7 @@ public sealed class Target
 
     /// <summary>DOS: the hash of every game file when the manager took the folder over (the originals, kept in the vault).</summary>
     public Dictionary<string, string> Baseline { get; set; } = new(StringComparer.Ordinal);
-    /// <summary>Files the manager wrote (DOS: in the folder; Exhumed: in the mod's home), by hash.</summary>
+    /// <summary>Files the manager wrote (DOS: in the folder; Exhumed: in the mod's home; Revisited: its package in the Mods folder), by hash.</summary>
     public Dictionary<string, string> Written { get; set; } = new(StringComparer.Ordinal);
     /// <summary>DOS: files that are not originals (added after the take-over) which a mod overwrote,
     /// by the hash of what was there (kept in the vault): the original game puts them back.</summary>

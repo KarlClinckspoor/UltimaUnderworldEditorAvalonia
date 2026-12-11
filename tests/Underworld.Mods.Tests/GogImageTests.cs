@@ -100,6 +100,24 @@ namespace Underworld.Mods.Tests
         }
 
         [Fact]
+        public void Steams_game_bin_is_found_and_read_like_game_gog()
+        {
+            // Steam's release: the same ISO image as game.bin, in a folder with UNDEROM1 beside it
+            string install = Path.Combine(dir, "Ultima Underworld I");
+            Directory.CreateDirectory(Path.Combine(install, "UNDEROM1"));
+            string image = Path.Combine(install, "game.bin");
+            FakeGogImage.Write(image, SmallDisc());
+            Assert.Equal(image, GogImage.Find(install));
+            Assert.Equal(GameKind.UW1, GogImage.GameOfInstall(install));
+            Assert.Equal(new[] { GameKind.UW1, GameKind.UW2 }, GogImage.Games(image));
+            Assert.Equal(4, GogImage.Extract(image, GameKind.UW1, Path.Combine(dir, "copy", "UW"), install));
+            // with both names, game.gog comes first
+            string gog = Path.Combine(install, "game.gog");
+            File.Copy(image, gog);
+            Assert.Equal(gog, GogImage.Find(install));
+        }
+
+        [Fact]
         public void A_file_that_is_neither_is_refused_and_leaves_nothing_behind()
         {
             string image = Path.Combine(dir, "game.gog");
